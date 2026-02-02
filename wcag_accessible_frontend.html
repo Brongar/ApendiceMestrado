@@ -1,0 +1,1356 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LibrasConnect - Tradutor Acessível em Tempo Real</title>
+    
+    <!-- VLibras Scripts -->
+    <script src="../build/vlibras.js"></script>
+    <script src="../build/target/UnityLoader.js"></script>
+
+    <style>
+        /* ========================================
+           RESET E CONFIGURAÇÕES BASE
+        ======================================== */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            /* WCAG 2.1 - Cores com contraste mínimo 7:1 (AAA) */
+            --bg-primary: #1a1a2e;
+            --bg-secondary: #16213e;
+            --bg-card: #0f3460;
+            --text-primary: #ffffff;
+            --text-secondary: #e8e8e8;
+            --accent-blue: #4dabf7;
+            --accent-green: #51cf66;
+            --accent-yellow: #ffd43b;
+            --accent-red: #ff6b6b;
+            --accent-purple: #b197fc;
+            
+            /* Estados do sistema */
+            --state-idle: #94a3b8;
+            --state-capturing: #4dabf7;
+            --state-transcribing: #ffd43b;
+            --state-translating: #b197fc;
+            --state-signing: #51cf66;
+            --state-error: #ff6b6b;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            line-height: 1.6;
+            min-height: 100vh;
+            font-size: 16px;
+        }
+
+        /* WCAG - Skip Links para navegação por teclado */
+        .skip-link {
+            position: absolute;
+            top: -40px;
+            left: 0;
+            background: var(--accent-blue);
+            color: var(--text-primary);
+            padding: 10px 20px;
+            text-decoration: none;
+            font-weight: bold;
+            z-index: 100;
+            border-radius: 0 0 8px 0;
+        }
+
+        .skip-link:focus {
+            top: 0;
+        }
+
+        .container {
+            max-width: 1600px;
+            margin: 0 auto;
+            padding: 20px;
+            width: 100%;
+        }
+
+        /* ========================================
+           HEADER - WCAG Landmark
+        ======================================== */
+        .header {
+            background: var(--bg-secondary);
+            padding: 24px;
+            border-radius: 12px;
+            margin-bottom: 24px;
+            border: 2px solid transparent;
+        }
+
+        .header-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .header h1 {
+            font-size: clamp(1.5rem, 4vw, 2.5rem);
+            font-weight: 700;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        /* Status de Conexão - WCAG: Redundância visual */
+        .connection-status {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: rgba(0, 0, 0, 0.4);
+            padding: 12px 24px;
+            border-radius: 30px;
+            border: 2px solid transparent;
+            transition: border-color 0.3s ease;
+        }
+
+        .connection-status[data-status="connected"] {
+            border-color: var(--accent-green);
+        }
+
+        .connection-status[data-status="disconnected"] {
+            border-color: var(--accent-red);
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .status-dot {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--accent-red);
+            animation: pulse-dot 2s ease-in-out infinite;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .status-dot, .pulse-animation, .pulse-border {
+                animation: none !important;
+            }
+        }
+
+        .status-dot.connected {
+            background: var(--accent-green);
+            animation: none;
+        }
+
+        .status-text {
+            font-size: 1.1rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        @keyframes pulse-dot {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.6; transform: scale(0.85); }
+        }
+
+        /* ========================================
+           BANNER DE ESTADO DO SISTEMA
+           WCAG: Múltiplas modalidades (cor, texto, ícone, animação)
+        ======================================== */
+        .system-state-banner {
+            background: var(--bg-secondary);
+            padding: 32px 24px;
+            border-radius: 16px;
+            margin-bottom: 24px;
+            text-align: center;
+            border: 3px solid var(--state-idle);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .state-icon {
+            font-size: 3rem;
+            margin-bottom: 8px;
+            display: block;
+        }
+
+        .state-label {
+            font-size: 0.95rem;
+            opacity: 0.85;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            font-weight: 500;
+        }
+
+        .state-value {
+            font-size: clamp(2rem, 5vw, 3rem);
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 4px;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        /* Estados visuais com cores WCAG AAA */
+        .state-idle {
+            color: var(--state-idle);
+            border-color: var(--state-idle);
+            background: linear-gradient(135deg, rgba(148, 163, 184, 0.1), transparent);
+        }
+
+        .state-capturing {
+            color: var(--state-capturing);
+            border-color: var(--state-capturing);
+            background: linear-gradient(135deg, rgba(77, 171, 247, 0.15), transparent);
+            animation: pulse-border 2s ease-in-out infinite;
+        }
+
+        .state-transcribing {
+            color: var(--state-transcribing);
+            border-color: var(--state-transcribing);
+            background: linear-gradient(135deg, rgba(255, 212, 59, 0.15), transparent);
+            animation: pulse-border 2s ease-in-out infinite;
+        }
+
+        .state-translating {
+            color: var(--state-translating);
+            border-color: var(--state-translating);
+            background: linear-gradient(135deg, rgba(177, 151, 252, 0.15), transparent);
+            animation: pulse-border 2s ease-in-out infinite;
+        }
+
+        .state-signing {
+            color: var(--state-signing);
+            border-color: var(--state-signing);
+            background: linear-gradient(135deg, rgba(81, 207, 102, 0.15), transparent);
+            animation: pulse-border 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse-border {
+            0%, 100% { 
+                box-shadow: 0 0 0 0 currentColor, inset 0 0 20px rgba(255, 255, 255, 0.05);
+                transform: scale(1);
+            }
+            50% { 
+                box-shadow: 0 0 30px 8px currentColor, inset 0 0 30px rgba(255, 255, 255, 0.1);
+                transform: scale(1.01);
+            }
+        }
+
+        /* ========================================
+           GRID PRINCIPAL - Responsivo WCAG
+        ======================================== */
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-bottom: 24px;
+        }
+
+        @media (max-width: 1200px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* ========================================
+           CARDS - WCAG Focus Indicators
+        ======================================== */
+        .card {
+            background: var(--bg-secondary);
+            border-radius: 16px;
+            padding: 28px;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+
+        .card:focus-within {
+            border-color: var(--accent-blue);
+            box-shadow: 0 0 0 4px rgba(77, 171, 247, 0.3);
+        }
+
+        .card-title {
+            font-size: 1.4rem;
+            font-weight: 700;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: var(--text-primary);
+        }
+
+        /* ========================================
+           AVATAR VLIBRAS - Zona Primária
+        ======================================== */
+        .avatar-section {
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 20px;
+        }
+
+        #vlibras-container {
+            background: #000;
+            border-radius: 12px;
+            aspect-ratio: 16/9;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 3px solid transparent;
+        }
+
+        #vlibras-container:focus {
+            border-color: var(--accent-blue);
+            outline: none;
+        }
+
+        .avatar-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.3rem;
+            z-index: 10;
+            gap: 16px;
+        }
+
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid rgba(255, 255, 255, 0.2);
+            border-top-color: var(--accent-blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* ========================================
+           LEGENDA ATUAL - Zona Secundária
+        ======================================== */
+        .current-caption {
+            background: rgba(0, 0, 0, 0.7);
+            padding: 28px;
+            border-radius: 12px;
+            margin-top: 16px;
+            min-height: 120px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .caption-text {
+            font-size: clamp(1.5rem, 3vw, 2.2rem);
+            font-weight: 600;
+            line-height: 1.5;
+            color: var(--text-primary);
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+        }
+
+        .caption-empty {
+            opacity: 0.6;
+            font-style: italic;
+            font-size: 1.2rem;
+        }
+
+        /* ========================================
+           CONTROLES DE VELOCIDADE
+        ======================================== */
+        .speed-control {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            background: var(--bg-card);
+            padding: 20px;
+            border-radius: 12px;
+            margin-top: 16px;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .speed-control:focus-within {
+            border-color: var(--accent-blue);
+        }
+
+        .speed-icon {
+            font-size: 2rem;
+        }
+
+        .speed-slider {
+            flex: 1;
+            height: 12px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 6px;
+            outline: none;
+            cursor: pointer;
+            -webkit-appearance: none;
+            appearance: none;
+        }
+
+        .speed-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 28px;
+            height: 28px;
+            background: var(--accent-blue);
+            cursor: pointer;
+            border-radius: 50%;
+            border: 3px solid white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+        }
+
+        .speed-slider::-moz-range-thumb {
+            width: 28px;
+            height: 28px;
+            background: var(--accent-blue);
+            cursor: pointer;
+            border-radius: 50%;
+            border: 3px solid white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+        }
+
+        .speed-slider:focus {
+            outline: 2px solid var(--accent-blue);
+            outline-offset: 4px;
+        }
+
+        .speed-value {
+            font-weight: 800;
+            min-width: 70px;
+            text-align: center;
+            font-size: 1.5rem;
+            color: var(--accent-blue);
+        }
+
+        /* ========================================
+           BOTÕES - WCAG: 44x44px mínimo
+        ======================================== */
+        .controls {
+            display: flex;
+            gap: 16px;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin: 24px 0;
+        }
+
+        .btn {
+            min-width: 44px;
+            min-height: 44px;
+            padding: 18px 36px;
+            border: none;
+            border-radius: 12px;
+            font-size: 1.2rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            transition: all 0.2s ease;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            position: relative;
+        }
+
+        .btn:focus {
+            outline: 3px solid var(--accent-blue);
+            outline-offset: 4px;
+        }
+
+        .btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.4);
+        }
+
+        .btn:active:not(:disabled) {
+            transform: translateY(0);
+        }
+
+        .btn-primary {
+            background: var(--accent-blue);
+            color: #000;
+            border: 2px solid transparent;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: #339af0;
+        }
+
+        .btn-danger {
+            background: var(--accent-red);
+            color: #fff;
+            border: 2px solid transparent;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background: #fa5252;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-icon {
+            font-size: 1.5rem;
+        }
+
+        /* ========================================
+           INDICADOR DE ÁUDIO
+        ======================================== */
+        .audio-section {
+            margin: 24px 0;
+        }
+
+        .audio-indicator {
+            display: flex;
+            gap: 6px;
+            height: 100px;
+            align-items: flex-end;
+            justify-content: center;
+            padding: 20px;
+            background: var(--bg-card);
+            border-radius: 12px;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .audio-bar {
+            width: 10px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 5px 5px 0 0;
+            height: 6px;
+            transition: height 0.15s ease, background 0.2s ease;
+        }
+
+        .audio-bar.active {
+            background: linear-gradient(to top, var(--accent-green), var(--accent-blue));
+            box-shadow: 0 0 10px currentColor;
+        }
+
+        /* ========================================
+           ESTATÍSTICAS
+        ======================================== */
+        .stats-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+            gap: 16px;
+            margin: 24px 0;
+        }
+
+        .stat-item {
+            background: var(--bg-card);
+            padding: 20px;
+            border-radius: 12px;
+            text-align: center;
+            border: 2px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+
+        .stat-item:hover {
+            border-color: var(--accent-blue);
+            transform: translateY(-2px);
+        }
+
+        .stat-label {
+            font-size: 0.9rem;
+            opacity: 0.8;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        .stat-value {
+            font-size: 2.5rem;
+            font-weight: 800;
+            color: var(--accent-blue);
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        /* ========================================
+           FILA E HISTÓRICO
+        ======================================== */
+        .queue-container,
+        .history-container {
+            max-height: 400px;
+            overflow-y: auto;
+            margin-top: 16px;
+        }
+
+        .queue-item,
+        .history-item {
+            background: var(--bg-card);
+            padding: 18px;
+            border-radius: 10px;
+            margin-bottom: 12px;
+            border: 2px solid transparent;
+            transition: all 0.3s ease;
+        }
+
+        .queue-item:hover,
+        .history-item:hover {
+            border-color: var(--accent-blue);
+        }
+
+        .queue-item {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .queue-item.active {
+            background: rgba(81, 207, 102, 0.2);
+            border-color: var(--accent-green);
+            box-shadow: 0 0 20px rgba(81, 207, 102, 0.3);
+            animation: pulse-border 2s ease-in-out infinite;
+        }
+
+        .queue-number {
+            background: rgba(255, 255, 255, 0.2);
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 1.3rem;
+            flex-shrink: 0;
+        }
+
+        .queue-item.active .queue-number {
+            background: var(--accent-green);
+            color: #000;
+        }
+
+        .queue-text {
+            flex: 1;
+        }
+
+        .queue-gloss,
+        .history-text {
+            font-size: 1.2rem;
+            font-weight: 600;
+            margin-bottom: 6px;
+            line-height: 1.4;
+        }
+
+        .queue-time,
+        .history-time {
+            font-size: 0.9rem;
+            opacity: 0.7;
+            font-style: italic;
+        }
+
+        .queue-empty {
+            text-align: center;
+            opacity: 0.6;
+            padding: 40px;
+            font-style: italic;
+            font-size: 1.1rem;
+        }
+
+        .history-item {
+            border-left: 4px solid var(--accent-blue);
+        }
+
+        /* ========================================
+           SCROLLBAR
+        ======================================== */
+        ::-webkit-scrollbar {
+            width: 12px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 10px;
+            border: 2px solid transparent;
+            background-clip: padding-box;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.5);
+            background-clip: padding-box;
+        }
+
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.3) rgba(0, 0, 0, 0.3);
+        }
+
+        /* ========================================
+           RESPONSIVIDADE
+        ======================================== */
+        @media (max-width: 768px) {
+            .container {
+                padding: 12px;
+            }
+
+            .header h1 {
+                font-size: 1.5rem;
+            }
+
+            .card {
+                padding: 20px;
+            }
+
+            .caption-text {
+                font-size: 1.3rem;
+            }
+
+            .stats-container {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .sr-only {
+            position: absolute;
+            left: -10000px;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- WCAG - Skip Link -->
+    <a href="#main-content" class="skip-link">Pular para conteúdo principal</a>
+
+    <div class="container">
+        <!-- HEADER -->
+        <header class="header" role="banner">
+            <div class="header-content">
+                <h1>
+                    <span aria-hidden="true">🤟</span>
+                    <span>LibrasConnect</span>
+                </h1>
+                <div class="connection-status" data-status="disconnected" role="status" aria-live="polite">
+                    <div class="status-indicator">
+                        <div id="statusDot" class="status-dot" aria-hidden="true"></div>
+                        <span id="statusText" class="status-text">Conectando...</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- BANNER DE ESTADO -->
+        <section id="systemStateBanner" class="system-state-banner state-idle" aria-label="Estado do sistema">
+            <span id="stateIcon" class="state-icon" aria-hidden="true">⏸️</span>
+            <div class="state-label">Estado do Sistema</div>
+            <div id="systemState" class="state-value">AGUARDANDO</div>
+        </section>
+
+        <!-- MAIN CONTENT -->
+        <main id="main-content" class="main-grid" role="main">
+            <!-- COLUNA ESQUERDA -->
+            <div class="left-column">
+                <section class="card avatar-section" aria-labelledby="avatar-title">
+                    <h2 id="avatar-title" class="card-title">
+                        <span aria-hidden="true">🤟</span>
+                        Avatar VLibras
+                    </h2>
+                    
+                    <div id="vlibras-container" tabindex="0" role="img" aria-label="Avatar de Libras em 3D">
+                        <div id="avatarOverlay" class="avatar-overlay">
+                            <div class="loading-spinner" aria-hidden="true"></div>
+                            <span>Carregando Avatar...</span>
+                        </div>
+                        <div id="vlibras-player" style="width: 100%; height: 100%;"></div>
+                    </div>
+                    
+                    <div class="current-caption">
+                        <div id="currentCaption" class="caption-text caption-empty">Aguardando início...</div>
+                    </div>
+
+                    <div class="speed-control">
+                        <span class="speed-icon" aria-hidden="true">🐢</span>
+                        <label for="speedSlider" class="sr-only">Velocidade de sinalização</label>
+                        <input 
+                            type="range" 
+                            id="speedSlider" 
+                            class="speed-slider"
+                            min="0.5" 
+                            max="2.0" 
+                            step="0.25" 
+                            value="1.0"
+                            aria-valuemin="0.5"
+                            aria-valuemax="2.0"
+                            aria-valuenow="1.0"
+                            aria-label="Controle de velocidade"
+                        >
+                        <div id="speedValue" class="speed-value" aria-live="polite">1.0x</div>
+                        <span class="speed-icon" aria-hidden="true">🐇</span>
+                    </div>
+                </section>
+            </div>
+
+            <!-- COLUNA DIREITA -->
+            <div class="right-column">
+                <section class="card" aria-labelledby="controls-title">
+                    <h2 id="controls-title" class="card-title">
+                        <span aria-hidden="true">🎛️</span>
+                        Controles e Monitoramento
+                    </h2>
+
+                    <div class="audio-section">
+                        <h3 style="font-size: 1.1rem; margin-bottom: 12px;">
+                            <span aria-hidden="true">🎤</span> Nível de Áudio
+                        </h3>
+                        <div id="audioIndicator" class="audio-indicator" role="img" aria-label="Visualizador de nível de áudio">
+                        </div>
+                    </div>
+
+                    <div class="controls" role="group" aria-label="Controles de captura">
+                        <button id="btnStart" class="btn btn-primary" aria-label="Iniciar captura de voz">
+                            <span class="btn-icon" aria-hidden="true">🎙️</span>
+                            <span>Iniciar Captura</span>
+                        </button>
+                        <button id="btnStop" class="btn btn-danger" style="display:none;" aria-label="Parar captura de voz">
+                            <span class="btn-icon" aria-hidden="true">⏹️</span>
+                            <span>Parar Captura</span>
+                        </button>
+                    </div>
+
+                    <div class="stats-container" role="region" aria-label="Estatísticas de processamento">
+                        <div class="stat-item">
+                            <div class="stat-label">Na Fila</div>
+                            <div id="statQueue" class="stat-value" aria-live="polite">0</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Processadas</div>
+                            <div id="statProcessed" class="stat-value" aria-live="polite">0</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Total</div>
+                            <div id="statTotal" class="stat-value" aria-live="polite">0</div>
+                        </div>
+                    </div>
+
+                    <h3 class="card-title" style="margin-top: 32px;">
+                        <span aria-hidden="true">📋</span> Fila de Tradução
+                    </h3>
+                    <div id="queueContainer" class="queue-container" role="list" aria-label="Fila de sentenças">
+                        <div class="queue-empty">Nenhuma sentença na fila</div>
+                    </div>
+
+                    <h3 class="card-title" style="margin-top: 32px;">
+                        <span aria-hidden="true">🕐</span> Histórico
+                    </h3>
+                    <div id="historyContainer" class="history-container" role="list" aria-label="Histórico de traduções">
+                        <div class="queue-empty">Nenhuma tradução realizada</div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <div class="sr-only">
+        <div id="srAnnouncements" aria-live="assertive" aria-atomic="true"></div>
+    </div>
+    <script>
+        // ==========================================
+        // CONFIGURAÇÕES
+        // ==========================================
+        const WS_URL = 'ws://localhost:8765';
+        const SAMPLE_RATE = 16000;
+        const MAX_HISTORY = 20;
+        
+        // ==========================================
+        // ESTADO GLOBAL
+        // ==========================================
+        let ws = null;
+        let audioContext = null;
+        let mediaStream = null;
+        let processor = null;
+        let isCapturing = false;
+        let vlibraPlayer = null;
+        let sentenceQueue = [];
+        let currentSentence = null;
+        let historyList = [];
+        let currentSpeed = 1.0;
+        let unityReady = false;
+        let totalProcessed = 0;
+
+        // ==========================================
+        // ELEMENTOS DOM
+        // ==========================================
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const connectionStatus = document.querySelector('.connection-status');
+        const systemState = document.getElementById('systemState');
+        const systemStateBanner = document.getElementById('systemStateBanner');
+        const stateIcon = document.getElementById('stateIcon');
+        const btnStart = document.getElementById('btnStart');
+        const btnStop = document.getElementById('btnStop');
+        const audioIndicator = document.getElementById('audioIndicator');
+        const queueContainer = document.getElementById('queueContainer');
+        const historyContainer = document.getElementById('historyContainer');
+        const currentCaption = document.getElementById('currentCaption');
+        const avatarOverlay = document.getElementById('avatarOverlay');
+        const speedSlider = document.getElementById('speedSlider');
+        const speedValue = document.getElementById('speedValue');
+        const statQueue = document.getElementById('statQueue');
+        const statProcessed = document.getElementById('statProcessed');
+        const statTotal = document.getElementById('statTotal');
+        const srAnnouncements = document.getElementById('srAnnouncements');
+
+        // ==========================================
+        // INICIALIZAÇÃO
+        // ==========================================
+        window.addEventListener('load', () => {
+            createAudioBars();
+            initVLibras();
+            connectWebSocket();
+            setupSpeedControl();
+            setupKeyboardShortcuts();
+            
+            btnStart.onclick = startCapture;
+            btnStop.onclick = stopCapture;
+        });
+
+        // ==========================================
+        // FUNÇÕES DE UI
+        // ==========================================
+        function createAudioBars() {
+            for (let i = 0; i < 20; i++) {
+                const bar = document.createElement('div');
+                bar.className = 'audio-bar';
+                bar.setAttribute('role', 'presentation');
+                bar.setAttribute('aria-label', `Barra de áudio ${i + 1}`);
+                audioIndicator.appendChild(bar);
+            }
+        }
+
+        function initVLibras() {
+            console.log('Inicializando VLibras...');
+            announceToScreenReader('Inicializando avatar de Libras');
+            updateSystemState('Conectando...', '🔄');
+            
+            try {
+                vlibraPlayer = new window.VLibras.Player({
+                    target: document.getElementById('vlibras-player')
+                });
+
+                UnityLoader.instantiate(
+                    "vlibras-player",
+                    "../build/target/playerweb.json",
+                    {
+                        onProgress: (instance, progress) => {
+                            if (progress === 1) {
+                                vlibraPlayer.playerManager.setPlayerReference(instance);
+                                unityReady = true;
+                                avatarOverlay.style.display = 'none';
+                                console.log('✓ Avatar VLibras carregado');
+                                announceToScreenReader('Avatar de Libras carregado com sucesso');
+                                updateSystemState('Aguardando', '⏸️');
+                            }
+                        }
+                    }
+                );
+            } catch (error) {
+                console.error('Erro ao inicializar VLibras:', error);
+                avatarOverlay.textContent = 'Erro ao carregar avatar';
+                announceToScreenReader('Erro ao carregar avatar de Libras');
+            }
+        }
+
+        // ==========================================
+        // WEBSOCKET
+        // ==========================================
+        function connectWebSocket() {
+            try {
+                ws = new WebSocket(WS_URL);
+
+                ws.onopen = () => {
+                    console.log('✓ WebSocket conectado');
+                    statusDot.classList.add('connected');
+                    statusText.textContent = 'Conectado';
+                    connectionStatus.setAttribute('data-status', 'connected');
+                    announceToScreenReader('Conectado ao servidor');
+                    updateSystemState('Aguardando', '⏸️');
+                };
+
+                ws.onmessage = (event) => {
+                    const gloss = event.data.trim();
+                    if (gloss) {
+                        updateSystemState('Traduzindo', '🔄');
+                        addToQueue(gloss);
+                    }
+                };
+
+                ws.onerror = (error) => {
+                    console.error('Erro WebSocket:', error);
+                    statusDot.classList.remove('connected');
+                    statusText.textContent = 'Erro de Conexão';
+                    connectionStatus.setAttribute('data-status', 'error');
+                    announceToScreenReader('Erro de conexão com o servidor');
+                };
+
+                ws.onclose = () => {
+                    console.warn('WebSocket fechado, tentando reconectar...');
+                    statusDot.classList.remove('connected');
+                    statusText.textContent = 'Desconectado';
+                    connectionStatus.setAttribute('data-status', 'disconnected');
+                    announceToScreenReader('Desconectado do servidor, tentando reconectar');
+                    updateSystemState('Aguardando', '⏸️');
+                    setTimeout(connectWebSocket, 3000);
+                };
+            } catch (e) {
+                console.error("Falha ao criar WebSocket:", e);
+                announceToScreenReader('Falha ao conectar com o servidor');
+            }
+        }
+
+        // ==========================================
+        // CAPTURA DE ÁUDIO
+        // ==========================================
+        async function startCapture() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                alert("Servidor não está conectado! Por favor, aguarde a conexão.");
+                announceToScreenReader('Erro: servidor não conectado');
+                return;
+            }
+
+            try {
+                updateSystemState('Iniciando captura...', '🎙️');
+                announceToScreenReader('Iniciando captura de voz');
+                
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    audio: { 
+                        echoCancellation: true, 
+                        noiseSuppression: true, 
+                        sampleRate: SAMPLE_RATE 
+                    }
+                });
+
+                audioContext = new (window.AudioContext || window.webkitAudioContext)({ 
+                    sampleRate: SAMPLE_RATE 
+                });
+                
+                const source = audioContext.createMediaStreamSource(mediaStream);
+                processor = audioContext.createScriptProcessor(4096, 1, 1);
+                
+                processor.onaudioprocess = (e) => {
+                    if (!isCapturing || ws.readyState !== WebSocket.OPEN) return;
+                    
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    updateAudioIndicator(inputData);
+                    ws.send(inputData.buffer);
+                };
+
+                source.connect(processor);
+                processor.connect(audioContext.destination);
+
+                isCapturing = true;
+                updateSystemState('Capturando', '🎤');
+                btnStart.style.display = 'none';
+                btnStop.style.display = 'flex';
+                btnStop.focus(); // WCAG - Move foco para botão ativo
+                currentCaption.textContent = 'Ouvindo...';
+                currentCaption.classList.add('caption-empty');
+                announceToScreenReader('Captura de voz ativa, aguardando fala');
+
+            } catch (error) {
+                console.error('Erro ao acessar microfone:', error);
+                alert('Não foi possível acessar o microfone. Verifique as permissões.');
+                announceToScreenReader('Erro: não foi possível acessar o microfone');
+                updateSystemState('Aguardando', '⏸️');
+            }
+        }
+
+        function stopCapture() {
+            isCapturing = false;
+            
+            if (processor) processor.disconnect();
+            if (audioContext) audioContext.close();
+            if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+            
+            btnStart.style.display = 'flex';
+            btnStop.style.display = 'none';
+            btnStart.focus(); // WCAG - Move foco
+            
+            if (sentenceQueue.length === 0 && !currentSentence) {
+                updateSystemState('Aguardando', '⏸️');
+                currentCaption.textContent = 'Aguardando início...';
+                currentCaption.classList.add('caption-empty');
+            }
+            
+            resetAudioIndicator();
+            announceToScreenReader('Captura de voz parada');
+        }
+
+        // ==========================================
+        // GERENCIAMENTO DE FILA
+        // ==========================================
+        function addToQueue(gloss) {
+            const sentence = { 
+                id: Date.now(), 
+                text: gloss, 
+                timestamp: new Date().toLocaleTimeString('pt-BR')
+            };
+            
+            sentenceQueue.push(sentence);
+            updateQueueUI();
+            updateStats();
+            announceToScreenReader(`Nova sentença adicionada à fila: ${gloss}`);
+            
+            if (!currentSentence) {
+                processQueue();
+            }
+        }
+
+        async function processQueue() {
+            if (sentenceQueue.length === 0) {
+                currentSentence = null;
+                updateQueueUI();
+                updateStats();
+                
+                if (!isCapturing) {
+                    updateSystemState('Aguardando', '⏸️');
+                    currentCaption.textContent = 'Aguardando início...';
+                    currentCaption.classList.add('caption-empty');
+                }
+                return;
+            }
+
+            currentSentence = sentenceQueue.shift();
+            updateQueueUI();
+            updateStats();
+            updateSystemState('Sinalizando', '✋');
+            
+            currentCaption.textContent = currentSentence.text;
+            currentCaption.classList.remove('caption-empty');
+            announceToScreenReader(`Sinalizando: ${currentSentence.text}`);
+
+            if (unityReady && vlibraPlayer && vlibraPlayer.playerManager) {
+                try {
+                    vlibraPlayer.playerManager.play(currentSentence.text);
+                    
+                    if (vlibraPlayer.playerManager.setSpeed) {
+                        vlibraPlayer.playerManager.setSpeed(currentSpeed);
+                    }
+                } catch (e) {
+                    console.error('Erro ao executar animação:', e);
+                }
+            }
+
+            const wordCount = currentSentence.text.split(' ').length;
+            const baseDuration = wordCount * 2800;
+            const adjustedDuration = (baseDuration / currentSpeed) + 500;
+            
+            setTimeout(() => {
+                addToHistory(currentSentence);
+                totalProcessed++;
+                updateStats();
+                processQueue();
+            }, adjustedDuration);
+        }
+
+        // ==========================================
+        // ATUALIZAÇÃO DE UI
+        // ==========================================
+        function updateSystemState(state, icon) {
+            systemState.textContent = state.toUpperCase();
+            stateIcon.textContent = icon;
+            
+            systemStateBanner.className = 'system-state-banner';
+            
+            const stateMap = {
+                'Aguardando': 'state-idle',
+                'Conectando...': 'state-idle',
+                'Iniciando captura...': 'state-capturing',
+                'Capturando': 'state-capturing',
+                'Transcrevendo': 'state-transcribing',
+                'Traduzindo': 'state-translating',
+                'Sinalizando': 'state-signing'
+            };
+            
+            const stateClass = stateMap[state] || 'state-idle';
+            systemStateBanner.classList.add(stateClass);
+        }
+
+        function updateAudioIndicator(audioData) {
+            const bars = audioIndicator.querySelectorAll('.audio-bar');
+            const rms = Math.sqrt(
+                audioData.reduce((sum, val) => sum + val * val, 0) / audioData.length
+            );
+            const normalizedLevel = Math.min(rms * 50, 1);
+            
+            bars.forEach((bar, i) => {
+                const threshold = i / bars.length;
+                if (normalizedLevel > threshold) {
+                    bar.classList.add('active');
+                    bar.style.height = `${Math.min((i + 1) * 5, 100)}px`;
+                } else {
+                    bar.classList.remove('active');
+                    bar.style.height = '6px';
+                }
+            });
+        }
+
+        function resetAudioIndicator() {
+            audioIndicator.querySelectorAll('.audio-bar').forEach(bar => {
+                bar.classList.remove('active');
+                bar.style.height = '6px';
+            });
+        }
+
+        function updateQueueUI() {
+            if (sentenceQueue.length === 0 && !currentSentence) {
+                queueContainer.innerHTML = '<div class="queue-empty">Nenhuma sentença na fila</div>';
+                return;
+            }
+            
+            let html = '';
+            
+            if (currentSentence) {
+                html += `
+                    <div class="queue-item active" role="listitem">
+                        <div class="queue-number" aria-label="Executando agora">▶️</div>
+                        <div class="queue-text">
+                            <div class="queue-gloss">${escapeHtml(currentSentence.text)}</div>
+                            <div class="queue-time">Executando agora</div>
+                        </div>
+                    </div>
+                `;
+            }
+            
+            sentenceQueue.forEach((sentence, index) => {
+                html += `
+                    <div class="queue-item" role="listitem">
+                        <div class="queue-number" aria-label="Posição ${index + 1} na fila">${index + 1}</div>
+                        <div class="queue-text">
+                            <div class="queue-gloss">${escapeHtml(sentence.text)}</div>
+                            <div class="queue-time">${sentence.timestamp}</div>
+                        </div>
+                    </div>
+                `;
+            });
+            
+            queueContainer.innerHTML = html;
+        }
+
+        function addToHistory(sentence) {
+            historyList.unshift(sentence);
+            
+            if (historyList.length > MAX_HISTORY) {
+                historyList = historyList.slice(0, MAX_HISTORY);
+            }
+            
+            updateHistoryUI();
+        }
+
+        function updateHistoryUI() {
+            if (historyList.length === 0) {
+                historyContainer.innerHTML = '<div class="queue-empty">Nenhuma tradução realizada</div>';
+                return;
+            }
+            
+            const html = historyList.map((item, index) => `
+                <div class="history-item" role="listitem">
+                    <div class="history-time">${item.timestamp}</div>
+                    <div class="history-text">${escapeHtml(item.text)}</div>
+                </div>
+            `).join('');
+            
+            historyContainer.innerHTML = html;
+        }
+
+        function updateStats() {
+            const queueCount = sentenceQueue.length;
+            const totalCount = totalProcessed + queueCount + (currentSentence ? 1 : 0);
+            
+            statQueue.textContent = queueCount;
+            statProcessed.textContent = totalProcessed;
+            statTotal.textContent = totalCount;
+            
+            // Atualiza ARIA
+            speedSlider.setAttribute('aria-valuenow', currentSpeed);
+        }
+
+        function setupSpeedControl() {
+            speedSlider.addEventListener('input', (e) => {
+                currentSpeed = parseFloat(e.target.value);
+                speedValue.textContent = `${currentSpeed.toFixed(1)}x`;
+                
+                speedSlider.setAttribute('aria-valuenow', currentSpeed);
+                announceToScreenReader(`Velocidade alterada para ${currentSpeed.toFixed(1)}x`);
+                
+                if (vlibraPlayer && vlibraPlayer.playerManager && vlibraPlayer.playerManager.setSpeed) {
+                    vlibraPlayer.playerManager.setSpeed(currentSpeed);
+                }
+            });
+        }
+
+        // ==========================================
+        // ACESSIBILIDADE
+        // ==========================================
+        function announceToScreenReader(message) {
+            if (srAnnouncements) {
+                srAnnouncements.textContent = message;
+                setTimeout(() => {
+                    srAnnouncements.textContent = '';
+                }, 1000);
+            }
+        }
+
+        function setupKeyboardShortcuts() {
+            document.addEventListener('keydown', (e) => {
+                // Ctrl + Space: Iniciar/Parar captura
+                if (e.ctrlKey && e.code === 'Space') {
+                    e.preventDefault();
+                    if (isCapturing) {
+                        stopCapture();
+                    } else {
+                        startCapture();
+                    }
+                }
+                
+                // Ctrl + ArrowUp/Down: Ajustar velocidade
+                if (e.ctrlKey && e.code === 'ArrowUp') {
+                    e.preventDefault();
+                    const newSpeed = Math.min(2.0, currentSpeed + 0.25);
+                    speedSlider.value = newSpeed;
+                    speedSlider.dispatchEvent(new Event('input'));
+                }
+                
+                if (e.ctrlKey && e.code === 'ArrowDown') {
+                    e.preventDefault();
+                    const newSpeed = Math.max(0.5, currentSpeed - 0.25);
+                    speedSlider.value = newSpeed;
+                    speedSlider.dispatchEvent(new Event('input'));
+                }
+            });
+        }
+
+        // Função de segurança para evitar XSS
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
